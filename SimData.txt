@@ -1,0 +1,6 @@
+Par=linedata Rng=Tech_Data!A1:F89 Cdim=1 Rdim=1
+Par=busdata Rng=Tech_Data!J1:L52 Cdim=1 Rdim=1
+Par=gendata Rng=Tech_Data!Q1:T26 Cdim=1 Rdim=1
+Par=Costdata Rng=Tech_Data!Y1:AB4 Cdim=1 Rdim=1
+Par=Yeardata Rng=Temp_Data!A2:AD53 Cdim=1 Rdim=1
+Par=Seasondata Rng=Temp_Data!A60:B64 Cdim=1 Rdim=1

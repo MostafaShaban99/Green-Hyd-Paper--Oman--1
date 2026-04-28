@@ -1,0 +1,4 @@
+Par=Generation Rng=Figs!A1 Rdim=1 Cdim=2
+Par=Load Rng=Figs!A30 Rdim=1 Cdim=1
+Par=LMPs Rng=Figs!A80 Rdim=1 Cdim=2
+Par=Load_shedding Rng=Figs!A180 Rdim=1 Cdim=1

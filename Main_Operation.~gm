@@ -1,0 +1,170 @@
+*######################################################################################################################*
+*###                                    optimal load shedding (IPGS)                                                ###*
+*###                                                                                                                ###*
+*######################################################################################################################*
+*                                         -Addressing Data From Exel File-                                             *
+*######################################################################################################################*
+$eolcom ->
+$onecho > SimData.txt
+Par=linedata Rng=Tech_Data!A1:F89 Cdim=1 Rdim=1
+Par=busdata Rng=Tech_Data!J1:L52 Cdim=1 Rdim=1
+Par=gendata Rng=Tech_Data!Q1:T26 Cdim=1 Rdim=1
+Par=Costdata Rng=Tech_Data!Y1:AB4 Cdim=1 Rdim=1
+Par=Yeardata Rng=Temp_Data!A2:AD53 Cdim=1 Rdim=1
+Par=Seasondata Rng=Temp_Data!A60:B64 Cdim=1 Rdim=1
+$offecho
+*######################################################################################################################*
+*                                          -Exchange Data With Exel File-                                              *
+*######################################################################################################################*
+Sets
+t /t01*t04/
+l line index /l01*l88/
+g generators /g01*g25/
+b bus /b01*b51/
+y Years /y01*Y29/
+alias(b,d);
+Parameters
+linedata(l,*)
+busdata(b,*)
+gendata(g,*)
+Costdata(*,*)
+Yeardata(b,y)
+Seasondata(t,*);
+$call gdxxrw SimData.xlsx log=gdxxrw.log trace=3 squeeze='N' @SimData.txt
+$gdxin SimData.gdx
+$load linedata,busdata,gendata ,Yeardata,Seasondata,Costdata
+$gdxin
+*######################################################################################################################*
+*                                       -Inputs Scalars,Parameters,Variables-                                          *
+*######################################################################################################################*
+sets
+esend(b,l),erec(b,l);
+Scalars
+bigm
+C_LS;
+Parameters
+fmax(l),bl(l),P_load(b,y,t),p_maxg(g)
+MapNNL(b,d,l),mapg(b,g)
+Cost_fix(g)
+Capex(g)
+Cost_var(g)
+L_stat(l)
+Cables(l);
+Variables
+of,pl(l,y,t),teta(b,y,t);
+Positive Variables
+pg(g,y,t),p_shed(b,y,t), C_oper_gen, C_shed;
+*######################################################################################################################*
+*                                                 -Initial Calculation-                                                *
+*######################################################################################################################*
+*Scalars*
+bigm=10e5;
+C_LS=1e3;
+*Parameters*
+esend(b,l)=no;
+erec(b,l)=no;
+Loop((b,l),
+If(Ord(b)=linedata(l,'from'),esend(b,l)=yes);
+If(Ord(b)=linedata(l,'to'),erec(b,l)=yes);
+);
+p_maxg(g)=gendata(g,"Capacity");
+L_stat(l)= linedata(l,"Status");
+Cables(l)=linedata(l, 'Cables');
+fmax(l)=200*L_stat(l)*Cables(l);
+bl(l)=1/linedata(l,"X");
+p_load(b,y,t)=Yeardata(b,y)*Seasondata(t,'Factor');
+
+* Fix Costs
+Cost_fix(g)$(gendata(g,"Type")=1)=Costdata('Fixed_O&M','Gas');
+Cost_fix(g)$(gendata(g,"Type")=2)=Costdata('Fixed_O&M','PV');
+Cost_fix(g)$(gendata(g,"Type")=3)=Costdata('Fixed_O&M','Wind');
+* Capex Costs
+Capex(g)$(gendata(g,"Type")=1)=Costdata('Capex','Gas');
+Capex(g)$(gendata(g,"Type")=2)=Costdata('Capex','PV');
+Capex(g)$(gendata(g,"Type")=3)=Costdata('Capex','Wind');
+* Variable Costs
+Cost_var(g)$(gendata(g,"Type")=1)=Costdata('Variable_O&M','Gas');
+Cost_var(g)$(gendata(g,"Type")=2)=Costdata('Variable_O&M','PV');
+Cost_var(g)$(gendata(g,"Type")=3)=Costdata('Variable_O&M','Wind');
+* Number of cables of each Line
+Cables(l)=linedata(l, 'Cables');
+
+Loop((b,d,l),
+If((Ord(b)=LineData(l,'from'))$(Ord(d)=LineData(l,'to')),
+MapNNL(b,d,l)=1;
+));
+Loop((b,g), If(ord(b)=Gendata(g, 'Location'), mapg(b,g)=1));
+Display linedata,busdata,gendata ,Yeardata,Seasondata,Costdata;
+
+*###############################/#######################################################################################*
+*                                                      -Equations-                                                      *
+*#######################################################################################################################*
+Equations
+EquationObj
+Equation01,Equation02,Equation03,Equation04,Equation05,Equation06,Equation07
+Equation08,Equation09,Equation10,Equation11;
+*--------------------------------------------------Objective Functions*------------------------------------------------*
+EquationObj..            of=e=  C_oper_gen + C_shed;
+Equation01..             C_oper_gen=e=  Sum(y,
+                                        Sum(t,
+                                        Sum(g, Cost_fix(g)+  Cost_var(g)*pg(g,y,t)
+                                            )));
+Equation02..             C_shed=e=      Sum(y,
+                                        Sum(t,
+                                        Sum(b, C_LS*p_shed(b,y,t)
+                                            )));
+*-------------------------------------------------------Constraints*---------------------------------------------------*
+Equation03(b,y,t)..      sum(g$mapg(b,g),pg(g,y,t))+ p_shed(b,y,t) -p_load(b,y,t)-sum(l$esend(b,l),pl(l,y,t))
+                         +sum(l$erec(b,l),pl(l,y,t))=e=0;
+Equation04(b,d,l,y,t)$mapnnl(b,d,l)..
+                         pl(l,y,t) =e=10000* bl(l)*(teta(b,y,t)-teta(d,y,t));
+Equation05(g,y,t)..      pg(g,y,t)=l= p_maxg(g);
+Equation06(l,y,t)..      pl(l,y,t)=l= fmax(l);
+Equation07(l,y,t)..      pl(l,y,t)=g=-1*fmax(l);
+Equation08(b,y,t)..      teta(b,y,t)=l=  3.14;
+Equation09(b,y,t)..      teta(b,y,t)=g= -3.14;
+Equation10(b,y,t)..      p_shed(b,y,t)=l=P_load(b,y,t);
+Equation11(b,y,t)$(Ord(b)=1)..
+                         teta(b,y,t)=e=0;
+*######################################################################################################################*
+*                                           -Model Definition & Option Settings-                                       *
+*######################################################################################################################*
+Model OPF /
+EquationObj
+Equation01,Equation02,Equation03,Equation04,Equation05,Equation06,Equation07
+Equation08,Equation09,Equation10,Equation11
+/;
+Option MIP=CPLEX;
+Option NLP=CONOPT;
+Option MINLP=DICOPT;
+Option Optca=0;
+Option Optcr=0;
+*######################################################################################################################*
+*                                                  -Problem Solving-                                                   *
+*######################################################################################################################*
+Solve OPF Using LP Minimizing OF;
+*######################################################################################################################*
+*                                                      -Outputs-                                                       *
+*######################################################################################################################*
+Parameters Generation(g,y,t), Load(y,t), LMPs(b,y,t),Load_shedding(y,t);
+Generation(g,y,t)=pg.l(g,y,t);
+Load(y,t)=sum(b,p_load(b,y,t));
+LMPs(b,y,t)=Equation03.m(b,y,t);
+Load_shedding(y,t)=Sum(b, p_shed.l(b,y,t));
+
+execute_unload 'Results.gdx';
+$onecho > Results.txt
+Par=Generation Rng=Figs!A1 Rdim=1 Cdim=2
+Par=Load Rng=Figs!A30 Rdim=1 Cdim=1
+Par=LMPs Rng=Figs!A80 Rdim=1 Cdim=2
+Par=Load_shedding Rng=Figs!A180 Rdim=1 Cdim=1
+$offecho
+Execute 'gdxxrw Results.gdx O=Results.xlsx epsout=0 @Results.txt';
+
+
+
+
+
+
+
+
